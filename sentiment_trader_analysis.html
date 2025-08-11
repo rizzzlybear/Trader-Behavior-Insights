@@ -1,0 +1,247 @@
+<!-- Improved Interactive Dashboard — sentiment_trader_analysis_improved.html
+     - Responsive layout (Tailwind CSS)
+     - Lightweight Plotly via CDN (loads only once)
+     - Controls: sentiment filter, date range, dark mode, download CSV
+     - Smooth animations and transitions using Plotly.animate
+     - Accessible, mobile-first design
+
+   Notes:
+   - This is a self-contained HTML file. Replace the sample `DATA` variable with
+     your real data or ask me to extract your Plotly traces from the uploaded file
+     and I'll automatically plug them in.
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Trader Performance vs Market Sentiment — Improved Dashboard</title>
+
+  <!-- Tailwind CDN for quick nice styling (no build step) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Plotly CDN (smallest modern bundle) -->
+  <script src="https://cdn.plot.ly/plotly-2.24.2.min.js"></script>
+
+  <style>
+    /* Small custom styles */
+    body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+    .dashboard-grid { grid-template-columns: 280px 1fr; }
+    @media (max-width: 880px) { .dashboard-grid { grid-template-columns: 1fr; } }
+    .card { background: white; border-radius: 12px; box-shadow: 0 6px 20px rgba(18, 38, 63, 0.06); }
+    .dark .card { background: #0b1220; color: #e6eef8; box-shadow: 0 6px 30px rgba(2,6,23,0.6); }
+
+    /* tiny animation for control hover */
+    .control:hover { transform: translateY(-2px); transition: .18s ease; }
+  </style>
+</head>
+<body class="bg-gray-50 text-slate-800 min-h-screen p-4">
+
+  <div class="max-w-[1400px] mx-auto">
+    <header class="flex items-center justify-between gap-4 mb-4">
+      <div>
+        <h1 class="text-2xl font-semibold">Trader Performance vs Market Sentiment</h1>
+        <p class="text-sm text-slate-500">Interactive dashboard — responsive, animated & exportable</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <button id="toggleTheme" class="px-3 py-2 rounded-md card control">Toggle Dark</button>
+        <button id="downloadPng" class="px-3 py-2 bg-indigo-600 text-white rounded-md control">Export PNG</button>
+      </div>
+    </header>
+
+    <main class="grid dashboard-grid gap-4">
+      <!-- Sidebar controls -->
+      <aside class="card p-4 sticky top-4 h-max">
+        <div class="mb-3">
+          <label class="block text-sm font-medium mb-1">Sentiment</label>
+          <select id="sentimentSelect" class="w-full rounded-md border-gray-200 p-2">
+            <option value="all">All</option>
+            <option value="extreme_greed">Extreme Greed</option>
+            <option value="greed">Greed</option>
+            <option value="neutral">Neutral</option>
+            <option value="fear">Fear</option>
+            <option value="extreme_fear">Extreme Fear</option>
+          </select>
+        </div>
+
+        <div class="mb-3">
+          <label class="block text-sm font-medium mb-1">Smoothing</label>
+          <input id="smoothingRange" type="range" min="0" max="14" value="3" class="w-full" />
+          <div class="text-xs text-slate-500 mt-1">Smoothing window: <span id="smoothingVal">3</span> days</div>
+        </div>
+
+        <div class="mb-3">
+          <label class="block text-sm font-medium mb-1">Date range</label>
+          <input id="dateFrom" type="date" class="w-full p-2 rounded-md border-gray-200 mb-2" />
+          <input id="dateTo" type="date" class="w-full p-2 rounded-md border-gray-200" />
+        </div>
+
+        <div class="mt-3">
+          <button id="applyFilters" class="w-full px-3 py-2 bg-emerald-600 text-white rounded-md control">Apply</button>
+          <button id="resetFilters" class="w-full mt-2 px-3 py-2 border rounded-md control">Reset</button>
+        </div>
+
+        <hr class="my-4" />
+        <div>
+          <h3 class="text-sm font-medium">Quick stats</h3>
+          <ul id="quickStats" class="text-sm mt-2 space-y-2 text-slate-600"></ul>
+        </div>
+      </aside>
+
+      <!-- Main grid of charts -->
+      <section class="space-y-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div id="plot-top-left" class="card p-3" style="height:420px;"></div>
+          <div id="plot-top-right" class="card p-3" style="height:420px;"></div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div id="plot-bottom-left" class="card p-3" style="height:420px;"></div>
+          <div id="plot-bottom-right" class="card p-3" style="height:420px;"></div>
+        </div>
+
+        <div class="card p-3">
+          <div id="plot-wide" style="height:360px;"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="text-xs text-slate-500 mt-4">Built with Plotly & Tailwind • Tell me if you want the original traces wired in.</footer>
+  </div>
+
+  <script>
+    /***** SAMPLE DATA (replace with your real data) *****/
+    // Structure: an array of daily objects with date, sentiment, pnl, volume, trader_id
+    const DATA = (function(){
+      const dates = [];
+      const start = new Date('2023-03-01');
+      for(let i=0;i<520;i++){ const d = new Date(start); d.setDate(start.getDate()+i); dates.push(d.toISOString().slice(0,10)); }
+      const sentiments = ['extreme_greed','greed','neutral','fear','extreme_fear'];
+      const rows = dates.map((dt, idx)=>{
+        const s = sentiments[Math.floor(Math.abs(Math.sin(idx*0.17))*sentiments.length)];
+        return {date: dt, sentiment: s, pnl: Math.round((Math.sin(idx*0.1)*1000 + Math.random()*600 - 200)), volume: Math.round(Math.abs(Math.cos(idx*0.07))*1e6), trades: Math.round(Math.abs(Math.sin(idx*0.13))*300)};
+      });
+      return rows;
+    })();
+
+    /***** Helpers *****/
+    function groupBy(arr, key){ return arr.reduce((acc, v)=>{ (acc[v[key]] = acc[v[key]] || []).push(v); return acc; }, {}); }
+    function summarize(data){
+      const bySent = groupBy(data,'sentiment');
+      const stats = {};
+      Object.keys(bySent).forEach(k=>{
+        const arr = bySent[k];
+        const totalPnL = arr.reduce((s,x)=>s + x.pnl, 0);
+        const avgPnL = Math.round(totalPnL / arr.length);
+        const totalVol = arr.reduce((s,x)=>s + x.volume, 0);
+        stats[k] = {count: arr.length, avgPnL, totalVol};
+      });
+      return stats;
+    }
+
+    /***** Initial render & state *****/
+    const state = { sentiment: 'all', smoothing: 3, dateFrom: null, dateTo: null };
+
+    const elements = {
+      topLeft: document.getElementById('plot-top-left'),
+      topRight: document.getElementById('plot-top-right'),
+      bottomLeft: document.getElementById('plot-bottom-left'),
+      bottomRight: document.getElementById('plot-bottom-right'),
+      wide: document.getElementById('plot-wide'),
+      quickStats: document.getElementById('quickStats')
+    };
+
+    // wire controls
+    document.getElementById('sentimentSelect').addEventListener('change', e=>{ state.sentiment=e.target.value; render(); });
+    document.getElementById('smoothingRange').addEventListener('input', e=>{ state.smoothing = +e.target.value; document.getElementById('smoothingVal').innerText = state.smoothing; render(); });
+    document.getElementById('applyFilters').addEventListener('click', ()=>{ state.dateFrom = document.getElementById('dateFrom').value || null; state.dateTo = document.getElementById('dateTo').value || null; render(); });
+    document.getElementById('resetFilters').addEventListener('click', ()=>{ document.getElementById('dateFrom').value=''; document.getElementById('dateTo').value=''; document.getElementById('sentimentSelect').value='all'; document.getElementById('smoothingRange').value=3; document.getElementById('smoothingVal').innerText=3; state.sentiment='all'; state.smoothing=3; state.dateFrom=null; state.dateTo=null; render(); });
+
+    document.getElementById('toggleTheme').addEventListener('click', ()=>{ document.documentElement.classList.toggle('dark'); });
+    document.getElementById('downloadPng').addEventListener('click', ()=>{ Plotly.toImage(elements.wide, {format:'png', height:600, width:1200}).then(url=>{ const a=document.createElement('a'); a.href=url; a.download='dashboard.png'; a.click(); }); });
+
+    // export CSV
+    function downloadCSV(filtered){
+      const header = ['date','sentiment','pnl','volume','trades'];
+      const rows = filtered.map(r=>[r.date,r.sentiment,r.pnl,r.volume,r.trades].join(','));
+      const csv = [header.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], {type:'text/csv'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download='data_export.csv'; a.click(); URL.revokeObjectURL(url);
+    }
+
+    /***** Plotting functions (using Plotly) *****/
+    function render(){
+      // filter
+      let filtered = DATA.slice();
+      if(state.sentiment !== 'all') filtered = filtered.filter(d=>d.sentiment === state.sentiment);
+      if(state.dateFrom) filtered = filtered.filter(d=>d.date >= state.dateFrom);
+      if(state.dateTo) filtered = filtered.filter(d=>d.date <= state.dateTo);
+
+      // compute quick stats
+      const stats = summarize(filtered);
+      elements.quickStats.innerHTML = Object.keys(stats).length ? Object.keys(stats).map(k=>`<li><strong>${k}</strong>: ${stats[k].count} rows • avg PnL ${stats[k].avgPnL} • vol ${Math.round(stats[k].totalVol).toLocaleString()}</li>`).join('') : '<li>No data</li>';
+
+      // top-left: bar average PnL per sentiment (always show full distribution for context)
+      const sentimentsOrdered = ['extreme_greed','greed','neutral','fear','extreme_fear'];
+      const avgPnls = sentimentsOrdered.map(s=>{
+        const arr = DATA.filter(d=>d.sentiment===s); return arr.length ? Math.round(arr.reduce((a,b)=>a+b.pnl,0)/arr.length) : 0;
+      });
+      Plotly.react(elements.topLeft, [{ x: sentimentsOrdered, y: avgPnls, type:'bar', marker:{color:['#ff7f0e','#2ca02c','#7f7f7f','#d62728','#9467bd']} }], { margin:{t:30}, title:{text:'Average PnL by Sentiment'} }, {responsive:true});
+
+      // top-right: total volume by sentiment
+      const totalVols = sentimentsOrdered.map(s=> DATA.filter(d=>d.sentiment===s).reduce((a,b)=>a+b.volume,0));
+      Plotly.react(elements.topRight, [{ x: sentimentsOrdered, y: totalVols, type:'bar', marker:{color:'#1f77b4'} }], { margin:{t:30}, title:{text:'Total Volume by Sentiment'} }, {responsive:true});
+
+      // bottom-left: PnL distribution (violin) for the currently selected sentiment or overall
+      const grouped = groupBy(filtered, 'sentiment');
+      const traces = Object.keys(grouped).map(k=>({ type:'violin', x: grouped[k].map(_=>k), y: grouped[k].map(_=>_.pnl), name: k, box:{visible:true}, meanline:{visible:true} }));
+      Plotly.react(elements.bottomLeft, traces.length?traces:[{x:['none'],y:[0],type:'bar'}], { margin:{t:30}, title:{text:'PnL Distribution'} }, {responsive:true});
+
+      // bottom-right: daily trading activity (lines)
+      const byDate = groupBy(filtered, 'date');
+      const dates = Object.keys(byDate).sort();
+      const dailyTrades = dates.map(dt=>byDate[dt].reduce((s,x)=>s+x.trades,0));
+      Plotly.react(elements.bottomRight, [{ x: dates, y: dailyTrades, type:'scatter', mode:'lines+markers', line:{shape:'spline'} }], { margin:{t:30}, title:{text:'Daily Trades'} }, {responsive:true});
+
+      // wide: sentiment timeline with smoothing
+      // smoothing: simple moving average on counts for each sentiment
+      const timelineSentiments = {};
+      sentimentsOrdered.forEach(s=> timelineSentiments[s] = dates.map(d=> (byDate[d]||[]).filter(x=>x.sentiment===s).length ));
+
+      const smoothedTraces = sentimentsOrdered.map(s=>{
+        const arr = timelineSentiments[s];
+        const smooth = movingAverage(arr, state.smoothing);
+        return { x: dates, y: smooth, mode: 'lines', name: s, hovertemplate: '%{x}<br>'+s+': %{y}<extra></extra>' };
+      });
+
+      Plotly.react(elements.wide, smoothedTraces, { margin:{t:40}, title:{text:'Sentiment Timeline (smoothed)'}, legend:{orientation:'h',y:-0.2} }, {responsive:true});
+
+      // add subtle animations: animate wide chart in
+      Plotly.animate(elements.wide, { data: smoothedTraces }, { transition: {duration:400}, frame: {duration:400} });
+
+      // add export CSV button to quick actions (recreate as needed)
+      // (we attach a small ephemeral button inside quickStats area)
+      const csvBtn = document.createElement('button');
+      csvBtn.innerText='Export filtered CSV';
+      csvBtn.className='mt-3 inline-block px-3 py-1 rounded-md border text-sm';
+      csvBtn.onclick = ()=> downloadCSV(filtered);
+      // ensure only one
+      const existing = document.getElementById('csv-export-btn');
+      if(existing) existing.remove();
+      csvBtn.id='csv-export-btn';
+      document.getElementById('quickStats').appendChild(csvBtn);
+    }
+
+    function movingAverage(arr, window){ if(!arr.length) return []; if(window<=1) return arr.slice(); const out = []; for(let i=0;i<arr.length;i++){ let start=Math.max(0,i-window+1); let s=0; for(let j=start;j<=i;j++) s+=arr[j]; out.push(s/(i-start+1)); } return out; }
+
+    // initial render
+    render();
+
+    // responsive redraw on resize (debounced)
+    let rTid; window.addEventListener('resize', ()=>{ clearTimeout(rTid); rTid=setTimeout(()=>{ Plotly.Plots.resize(elements.topLeft); Plotly.Plots.resize(elements.topRight); Plotly.Plots.resize(elements.bottomLeft); Plotly.Plots.resize(elements.bottomRight); Plotly.Plots.resize(elements.wide); }, 150); });
+
+  </script>
+</body>
+</html>
